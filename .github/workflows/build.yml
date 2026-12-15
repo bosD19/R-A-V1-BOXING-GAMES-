@@ -16,10 +16,19 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Install Required Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget curl unzip zip openjdk-17-jdk
+          sudo apt-get install -y wget curl unzip zip
+
+          java -version
+          echo "JAVA_HOME=$JAVA_HOME"
 
       - name: Install Godot 4.4.1
         run: |
@@ -27,6 +36,7 @@ jobs:
           cd "$HOME/godot"
 
           wget -q https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+
           unzip -oq Godot_v4.4.1-stable_linux.x86_64.zip
           chmod +x Godot_v4.4.1-stable_linux.x86_64
           sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
@@ -36,7 +46,8 @@ jobs:
       - name: Install Godot Android Export Templates
         run: |
           mkdir -p /tmp/godot-templates
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          mkdir -p "$TEMPLATE_DIR"
 
           wget -q https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz \
             -O /tmp/export_templates.tpz
@@ -49,30 +60,35 @@ jobs:
           test -n "$DEBUG_FILE"
           test -n "$RELEASE_FILE"
 
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
-
           cp "$DEBUG_FILE" "$TEMPLATE_DIR/android_debug.apk"
           cp "$RELEASE_FILE" "$TEMPLATE_DIR/android_release.apk"
+
           echo "4.4.1.stable" > "$TEMPLATE_DIR/version.txt"
 
           ls -lh "$TEMPLATE_DIR"
 
       - name: Install Android SDK
+        shell: bash
         run: |
           set -e
 
-          mkdir -p "$HOME/android-sdk/cmdline-tools"
-          cd /tmp
+          export JAVA_HOME="${JAVA_HOME}"
+          export PATH="$JAVA_HOME/bin:$PATH"
 
+          java -version
+
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+
+          cd /tmp
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
             -O commandlinetools.zip
 
           mkdir -p cmdline-tools-temp
           unzip -oq commandlinetools.zip -d cmdline-tools-temp
 
-          mv cmdline-tools-temp/cmdline-tools "$HOME/android-sdk/cmdline-tools/latest"
+          mv cmdline-tools-temp/cmdline-tools "$SDK/cmdline-tools/latest"
 
-          SDK="$HOME/android-sdk"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
 
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses || true
@@ -86,7 +102,6 @@ jobs:
 
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
 
       - name: Configure Godot Android Settings
         run: |
@@ -122,7 +137,7 @@ jobs:
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No Godot project ZIP found in repository root."
+            echo "ERROR: No Godot project ZIP found."
             exit 1
           fi
 
@@ -138,7 +153,7 @@ jobs:
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Godot project found: $PROJECT_DIR"
+          echo "Project: $PROJECT_DIR"
 
       - name: Create Android Export Preset
         run: |
@@ -175,7 +190,6 @@ jobs:
       - name: Build Android APK
         run: |
           set -e
-
           mkdir -p build
 
           godot --headless --path "$PROJECT_DIR" \
@@ -191,4 +205,3 @@ jobs:
           name: RA-FIGHTNIGHT-STICK-3D-APK
           path: build/RA-FIGHTNIGHT-STICK.apk
           if-no-files-found: error
-
