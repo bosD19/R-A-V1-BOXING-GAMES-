@@ -81,27 +81,53 @@ jobs:
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
 
+      
       - name: Locate and Extract Godot Project
         shell: bash
         run: |
-          PROJECT_FILE=$(find . -name project.godot -not -path './.git/*' | head -n 1)
+          set -e
+
+          echo "Searching for Godot project..."
+
+          PROJECT_FILE=$(find . \
+            -type f \
+            -name project.godot \
+            -not -path './.git/*' \
+            -not -path './templates/*' \
+            | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            ZIP_FILE=$(find . -maxdepth 3 -type f -name '*.zip' | head -n 1)
+            echo "Searching for the actual game ZIP..."
+
+            ZIP_FILE=$(find . \
+              -maxdepth 3 \
+              -type f \
+              -iname '*.zip' \
+              -not -path './.git/*' \
+              -not -path './templates/*' \
+              -not -path './android-cmdline/*' \
+              | head -n 1)
 
             if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: Walang project.godot o project ZIP sa repository."
+              echo "ERROR: Walang game project ZIP sa repository."
+              echo "I-upload muna ang R-A Fightnight Stick project ZIP."
               exit 1
             fi
+
+            echo "Selected game ZIP: $ZIP_FILE"
 
             mkdir -p extracted
             unzip -o "$ZIP_FILE" -d extracted
 
-            PROJECT_FILE=$(find extracted -name project.godot | head -n 1)
+            PROJECT_FILE=$(find extracted \
+              -type f \
+              -name project.godot \
+              | head -n 1)
           fi
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Hindi makita ang project.godot."
+            echo "ERROR: Walang project.godot sa napiling ZIP."
+            echo "Siguraduhing Godot game project ang naka-upload."
             exit 1
           fi
 
@@ -109,19 +135,10 @@ jobs:
           PROJECT_DIR="$(realpath "$PROJECT_DIR")"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Godot project found at: $PROJECT_DIR"
 
-      - name: Configure Godot Android SDK Paths
-        run: |
-          mkdir -p "$HOME/.config/godot"
+          echo "SUCCESS: Godot project found!"
+          echo "Project location: $PROJECT_DIR"
 
-          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$HOME/android-sdk"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          EOF
 
       - name: Enable Android Texture Compression
         shell: bash
