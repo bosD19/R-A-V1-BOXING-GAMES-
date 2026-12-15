@@ -25,158 +25,143 @@ jobs:
       - name: Install Required Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y wget curl unzip zip
-
-          java -version
+          sudo apt-get install -y wget unzip zip curl python3 rsync
 
       - name: Install Godot 4.4.1
         run: |
-          cd /tmp
-
-          wget -q https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
-
-          unzip -oq Godot_v4.4.1-stable_linux.x86_64.zip
-
-          chmod +x Godot_v4.4.1-stable_linux.x86_64
-
+          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -o Godot_v4.4.1-stable_linux.x86_64.zip
           sudo mv Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
-
+          sudo chmod +x /usr/local/bin/godot
           godot --version
 
       - name: Install Godot Android Export Templates
-        shell: bash
         run: |
-          set -e
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable"
 
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          wget -q https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz
 
-          mkdir -p /tmp/godot-templates
-          mkdir -p "$TEMPLATE_DIR"
+          mkdir -p templates
+          unzip -o Godot_v4.4.1-stable_export_templates.tpz -d templates
 
-          wget -q https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz \
-            -O /tmp/export_templates.tpz
+          DEBUG_TEMPLATE=$(find templates -name android_debug.apk | head -n 1)
+          RELEASE_TEMPLATE=$(find templates -name android_release.apk | head -n 1)
 
-          unzip -oq /tmp/export_templates.tpz -d /tmp/godot-templates
+          test -n "$DEBUG_TEMPLATE"
+          test -n "$RELEASE_TEMPLATE"
 
-          DEBUG_FILE=$(find /tmp/godot-templates -name android_debug.apk -print -quit)
-          RELEASE_FILE=$(find /tmp/godot-templates -name android_release.apk -print -quit)
+          cp "$DEBUG_TEMPLATE" "$HOME/.local/share/godot/export_templates/4.4.1.stable/android_debug.apk"
+          cp "$RELEASE_TEMPLATE" "$HOME/.local/share/godot/export_templates/4.4.1.stable/android_release.apk"
 
-          test -n "$DEBUG_FILE"
-          test -n "$RELEASE_FILE"
-
-          cp "$DEBUG_FILE" "$TEMPLATE_DIR/android_debug.apk"
-          cp "$RELEASE_FILE" "$TEMPLATE_DIR/android_release.apk"
-
-          echo "4.4.1.stable" > "$TEMPLATE_DIR/version.txt"
-
-          test -s "$TEMPLATE_DIR/android_debug.apk"
-          test -s "$TEMPLATE_DIR/android_release.apk"
-
-          ls -lh "$TEMPLATE_DIR"
+          echo "4.4.1.stable" > "$HOME/.local/share/godot/export_templates/4.4.1.stable/version.txt"
 
       - name: Install Android SDK
-        shell: bash
         run: |
-          set -e
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
 
-          SDK="$HOME/android-sdk"
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
 
-          mkdir -p "$SDK/cmdline-tools"
-          cd /tmp
+          mkdir -p android-cmdline
+          unzip -q commandlinetools-linux-11076708_latest.zip -d android-cmdline
 
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
-            -O commandlinetools.zip
+          mkdir -p "$HOME/android-sdk/cmdline-tools/latest"
+          mv android-cmdline/cmdline-tools/* "$HOME/android-sdk/cmdline-tools/latest/"
 
-          mkdir -p cmdline-tools-temp
-          unzip -oq commandlinetools.zip -d cmdline-tools-temp
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
 
-          mv cmdline-tools-temp/cmdline-tools "$SDK/cmdline-tools/latest"
+          yes | "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
-          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-
-          java -version
-
-          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses || true
-
-          "$SDKMANAGER" --sdk_root="$SDK" \
+          "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;23.2.8568313" \
             "cmake;3.10.2.4988404"
 
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-
-          echo "===== SDK CHECK ====="
-          ls "$SDK/platforms"
-          ls "$SDK/build-tools"
-
-      - name: Extract Godot Project
+      - name: Locate and Extract Godot Project
         shell: bash
         run: |
-          set -e
-
-          mkdir -p extracted
-
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No project ZIP found in repository root."
-            exit 1
-          fi
-
-          echo "Extracting: $ZIP_FILE"
-
-          unzip -oq "$ZIP_FILE" -d extracted
-
-          PROJECT_FILE=$(find extracted -name project.godot -print -quit)
+          PROJECT_FILE=$(find . -name project.godot -not -path './.git/*' | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: project.godot not found."
+            ZIP_FILE=$(find . -maxdepth 3 -type f -name '*.zip' | head -n 1)
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: Walang project.godot o project ZIP sa repository."
+              exit 1
+            fi
+
+            mkdir -p extracted
+            unzip -o "$ZIP_FILE" -d extracted
+
+            PROJECT_FILE=$(find extracted -name project.godot | head -n 1)
+          fi
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: Hindi makita ang project.godot."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          PROJECT_DIR="$(realpath "$PROJECT_DIR")"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Godot project found at: $PROJECT_DIR"
 
-          echo "Project directory: $PROJECT_DIR"
-
-      - name: Configure Godot Android Settings
-        shell: bash
+      - name: Configure Godot Android SDK Paths
         run: |
-          set -e
-
-          SDK="$HOME/android-sdk"
-
           mkdir -p "$HOME/.config/godot"
-          mkdir -p "$HOME/.android"
 
           cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/android_sdk_path = "$SDK"
+          export/android/android_sdk_path = "$HOME/android-sdk"
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-          echo "===== GODOT EDITOR SETTINGS ====="
-          cat "$HOME/.config/godot/editor_settings-4.4.tres"
+      - name: Enable Android Texture Compression
+        shell: bash
+        run: |
+          python3 - "$PROJECT_DIR/project.godot" <<'PY'
+          import sys
 
-          keytool -genkeypair -v \
-            -keystore "$HOME/.android/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          path = sys.argv[1]
 
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          with open(path, "r", encoding="utf-8") as f:
+              lines = f.readlines()
+
+          section = "[rendering]"
+          setting = "textures/vram_compression/import_etc2_astc=true"
+
+          found = False
+
+          for i, line in enumerate(lines):
+              if line.strip() == section:
+                  found = True
+                  j = i + 1
+
+                  while j < len(lines) and not lines[j].strip().startswith("["):
+                      if lines[j].strip().startswith("textures/vram_compression/import_etc2_astc="):
+                          lines[j] = setting + "\n"
+                          break
+                      j += 1
+                  else:
+                      lines.insert(j, setting + "\n")
+
+                  break
+
+          if not found:
+              lines.extend(["\n", section + "\n", setting + "\n"])
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.writelines(lines)
+
+          print("ETC2/ASTC enabled.")
+          PY
 
       - name: Create Android Export Preset
         shell: bash
@@ -198,66 +183,75 @@ jobs:
 
           custom_template/debug=""
           custom_template/release=""
+
           gradle_build/use_gradle_build=false
+
           package/unique_name="com.ra.fightnightstick"
           package/name="R-A Fightnight Stick"
+          package/signed=true
+
           version/code=1
           version/name="1.0"
+
           architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
+
           EOF
 
-          echo "===== EXPORT PRESET ====="
-          cat "$PROJECT_DIR/export_presets.cfg"
-
       - name: Import Godot Project
-        shell: bash
         run: |
-          set -e
+          godot --headless --editor --path "$PROJECT_DIR" --quit
 
-          godot --headless --editor \
-            --path "$PROJECT_DIR" \
-            --quit
-
-      - name: Verify Android Export Configuration
-        shell: bash
+      - name: Verify Android Build Setup
         run: |
-          set -e
-
-          echo "===== JAVA ====="
+          echo "JAVA:"
           java -version
 
-          echo "===== ANDROID SDK ====="
-          test -d "$HOME/android-sdk/platforms/android-34"
-          test -d "$HOME/android-sdk/build-tools/34.0.0"
+          echo "ANDROID SDK:"
+          echo "$ANDROID_SDK_ROOT"
 
-          echo "===== EXPORT TEMPLATES ====="
-          test -s "$HOME/.local/share/godot/export_templates/4.4.1.stable/android_debug.apk"
-          test -s "$HOME/.local/share/godot/export_templates/4.4.1.stable/android_release.apk"
+          echo "ANDROID PLATFORM:"
+          ls "$ANDROID_SDK_ROOT/platforms"
 
-          echo "All required files are present."
+          echo "ANDROID BUILD TOOLS:"
+          ls "$ANDROID_SDK_ROOT/build-tools"
+
+          echo "ANDROID ADB:"
+          test -f "$ANDROID_SDK_ROOT/platform-tools/adb"
+
+          echo "GODOT EXPORT TEMPLATES:"
+          ls -lh "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
+
+          echo "EXPORT PRESET:"
+          cat "$PROJECT_DIR/export_presets.cfg"
+
+          echo "PROJECT SETTINGS:"
+          grep -n -A 5 '^\[rendering\]' "$PROJECT_DIR/project.godot" || true
 
       - name: Build Android APK
         shell: bash
         run: |
-          set -e
+          mkdir -p "$PROJECT_DIR/build"
 
-          mkdir -p build
+          set -o pipefail
 
           godot --headless --verbose \
             --path "$PROJECT_DIR" \
             --export-debug "Android" \
-            "$GITHUB_WORKSPACE/build/RA-FIGHTNIGHT-STICK.apk" \
-            2>&1 | tee build/export-log.txt
+            "$PROJECT_DIR/build/RA-Fightnight-Stick.apk" \
+            2>&1 | tee "$PROJECT_DIR/build/export-log.txt"
 
-          test -s build/RA-FIGHTNIGHT-STICK.apk
+          test -f "$PROJECT_DIR/build/RA-Fightnight-Stick.apk"
 
-          echo "===== APK SUCCESSFULLY CREATED ====="
-          ls -lh build/RA-FIGHTNIGHT-STICK.apk
+          echo "APK BUILD SUCCESSFUL!"
 
-      - name: Upload APK
+      - name: Upload APK and Build Logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: RA-FIGHTNIGHT-STICK-3D-APK
-          path: build/RA-FIGHTNIGHT-STICK.apk
-          if-no-files-found: error
+          name: R-A-Fightnight-Stick-Android
+          path: |
+            **/RA-Fightnight-Stick.apk
+            **/export-log.txt
+          if-no-files-found: warn
+          retention-days: 14
