@@ -65,15 +65,41 @@ jobs:
           echo "Android export preset created:"
           cat extracted/export_presets.cfg
 
-      - name: Configure Android and Java
+      
+      - name: Configure Android SDK and Java
+        shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "JAVA_HOME=$JAVA_HOME"
-          java -version
-          mkdir -p "$HOME/.config/godot"
+          set -e
 
-          SDK_PATH="${ANDROID_HOME:-/opt/android-sdk}"
-          JAVA_PATH="${JAVA_HOME:-$(dirname $(dirname $(readlink -f $(which java))))}"
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
+          JAVA_PATH="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(which java)")")")}"
+
+          echo "Android SDK: $SDK_PATH"
+          echo "Java SDK: $JAVA_PATH"
+
+          SDKMANAGER=$(find /opt /usr/local /usr/lib -type f -name sdkmanager 2>/dev/null | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found."
+            find /opt -maxdepth 5 -type f -name sdkmanager 2>/dev/null || true
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_PATH" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$SDK_PATH" \
+            "platform-tools" \
+            "build-tools;34.0.0" \
+            "platforms;android-34" \
+            "cmdline-tools;latest" \
+            "cmake;3.10.2.4988404" \
+            "ndk;23.2.8568313"
+
+          echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_PATH" >> "$GITHUB_ENV"
+
+          mkdir -p "$HOME/.config/godot"
 
           cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -84,6 +110,7 @@ jobs:
           EOF
 
           mkdir -p "$HOME/.android"
+
           keytool -genkeypair -v \
             -keystore "$HOME/.android/debug.keystore" \
             -storepass android \
@@ -98,36 +125,10 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
 
-      - name: Install Required Tools
-        run: |
-          apt-get update
-          apt-get install -y curl unzip
+          echo "Installed SDK packages:"
+          ls "$SDK_PATH/build-tools"
+          ls "$SDK_PATH/platforms"
 
-      
-      - name: Install Godot Android Export Templates
-        run: |
-          TEMPLATE_URL="https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz"
-          TEMP_DIR="/tmp/godot-templates"
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
-
-          mkdir -p "$TEMP_DIR" "$TEMPLATE_DIR"
-
-          curl -fL "$TEMPLATE_URL" -o /tmp/export_templates.tpz
-
-          unzip -oq /tmp/export_templates.tpz -d "$TEMP_DIR"
-
-          DEBUG_FILE=$(find "$TEMP_DIR" -name android_debug.apk -print -quit)
-          RELEASE_FILE=$(find "$TEMP_DIR" -name android_release.apk -print -quit)
-
-          test -n "$DEBUG_FILE"
-          test -n "$RELEASE_FILE"
-
-          cp "$DEBUG_FILE" "$TEMPLATE_DIR/android_debug.apk"
-          cp "$RELEASE_FILE" "$TEMPLATE_DIR/android_release.apk"
-
-          echo "4.4.1.stable" > "$TEMPLATE_DIR/version.txt"
-
-          ls -lh "$TEMPLATE_DIR"
 
       - name: Import Godot Project
         run: |
