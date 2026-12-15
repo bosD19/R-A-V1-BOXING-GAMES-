@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK Manager
+      - name: Locate SDK Manager
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
@@ -40,14 +40,26 @@ jobs:
         run: |
           "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Find Android Project
+      - name: Extract Android Project ZIP
         run: |
-          PROJECT_DIR=$(find . -type f -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs -r dirname)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Android Gradle project not found!"
-            find . -maxdepth 4 -type f | head -100
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name '*.zip' | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Source ZIP not found!"
             exit 1
           fi
+          echo "Extracting: $ZIP_FILE"
+          mkdir -p extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+      - name: Find Android Project
+        run: |
+          PROJECT_FILE=$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: settings.gradle not found inside ZIP!"
+            find extracted -maxdepth 5 -type f | head -100
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found project: $PROJECT_DIR"
 
@@ -63,5 +75,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RA-FIGHTNIGHT-STICK-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
