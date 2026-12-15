@@ -98,6 +98,31 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
 
+      - name: Install Godot Android Export Templates
+        run: |
+          TEMPLATE_URL="https://downloads.tuxfamily.org/godotengine/4.4.1/Godot_v4.4.1-stable_export_templates.tpz"
+          TEMP_DIR="/tmp/godot-templates"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+
+          mkdir -p "$TEMP_DIR" "$TEMPLATE_DIR"
+
+          curl -fL "$TEMPLATE_URL" -o /tmp/export_templates.tpz
+
+          unzip -oq /tmp/export_templates.tpz -d "$TEMP_DIR"
+
+          DEBUG_FILE=$(find "$TEMP_DIR" -name android_debug.apk -print -quit)
+          RELEASE_FILE=$(find "$TEMP_DIR" -name android_release.apk -print -quit)
+
+          test -n "$DEBUG_FILE"
+          test -n "$RELEASE_FILE"
+
+          cp "$DEBUG_FILE" "$TEMPLATE_DIR/android_debug.apk"
+          cp "$RELEASE_FILE" "$TEMPLATE_DIR/android_release.apk"
+
+          echo "4.4.1.stable" > "$TEMPLATE_DIR/version.txt"
+
+          ls -lh "$TEMPLATE_DIR"
+
       - name: Import Godot Project
         run: |
           godot --headless --editor --path extracted --quit
