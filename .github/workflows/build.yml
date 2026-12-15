@@ -98,6 +98,11 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
 
+      - name: Install Required Tools
+        run: |
+          apt-get update
+          apt-get install -y curl unzip
+
       - name: Install Godot Android Export Templates
         run: |
           TEMPLATE_URL="https://downloads.tuxfamily.org/godotengine/4.4.1/Godot_v4.4.1-stable_export_templates.tpz"
