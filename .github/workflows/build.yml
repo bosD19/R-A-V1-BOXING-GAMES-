@@ -187,17 +187,42 @@ jobs:
         run: |
           godot --headless --editor --path "$PROJECT_DIR" --quit
 
-      - name: Build Android APK
+      
+      - name: Diagnose and Build Android APK
+        shell: bash
         run: |
-          set -e
+          set +e
+
+          echo "===== JAVA ====="
+          java -version
+
+          echo "===== ANDROID SDK ====="
+          echo "$ANDROID_HOME"
+          ls -la "$ANDROID_HOME/platforms"
+          ls -la "$ANDROID_HOME/build-tools"
+
+          echo "===== GODOT EXPORT TEMPLATES ====="
+          ls -lh "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+
+          echo "===== EXPORT PRESET ====="
+          cat "$PROJECT_DIR/export_presets.cfg"
+
+          echo "===== GODOT EXPORT LOG ====="
           mkdir -p build
 
-          godot --headless --path "$PROJECT_DIR" \
+          godot --headless --verbose \
+            --path "$PROJECT_DIR" \
             --export-debug "Android" \
-            "$GITHUB_WORKSPACE/build/RA-FIGHTNIGHT-STICK.apk"
+            "$GITHUB_WORKSPACE/build/RA-FIGHTNIGHT-STICK.apk" \
+            2>&1 | tee build/export-log.txt
+
+          echo "===== APK CHECK ====="
+          ls -lh build/ || true
+
+          echo "===== CONFIGURATION ERRORS ====="
+          grep -i -E "error|invalid|missing|failed|android|export" build/export-log.txt || true
 
           test -s build/RA-FIGHTNIGHT-STICK.apk
-          ls -lh build/RA-FIGHTNIGHT-STICK.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
